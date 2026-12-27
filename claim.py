@@ -4,6 +4,7 @@ Usage: python claim.py BOOK.bin --page K --c C --by NAME          (an email clai
        python claim.py BOOK.bin --issue                            (in the GitHub workflow: reads ISSUE_BODY, ISSUE_USER)
 Prints one line (never an @mention) for the reply and exits 0 if found.json changed, 2 if the page was already found, 1 if rejected.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -25,10 +26,12 @@ if "--issue" in a:
         sys.exit(1)
     k, c = int(pg.group(1)), int(cc.group(1))
     via = "github"
+    kk = re.search(r"^\s*key\s*:\s*([0-9a-f]{32})\s*$", body, re.M)    # the finder's second secret, if the find was sent first
+    h2 = hashlib.sha256(kk.group(1).encode()).hexdigest() if kk else None
 else:
     k, c, by = int(a[a.index("--page") + 1]), int(a[a.index("--c") + 1]), a[a.index("--by") + 1]
     issue = 10 ** 9                                  # email claims rank after any GitHub claim already recorded
-    via = "email"
+    via, h2 = "email", None
 
 fj = HERE / "found.json"
 found = json.loads(fj.read_text()) if fj.exists() else []
@@ -51,11 +54,16 @@ if "--issue" in a and topic.exists() and opened:
                 continue
             tried.add(sent["c"])                     # at most 20 proofs, so copies flooding the topic can't stall a claim
             if proven(*number(k, page_bytes(book, k), sent["c"])):
+                if h2 and sent.get("h2") == h2:
+                    break                            # the same finder, moving their find to GitHub
                 print(f"Page {k} checks out, but someone found it first and sent it from the join page. Every unfound page is still open: find another!")
                 sys.exit(2)
         except (ValueError, AttributeError, TypeError):
             continue
 for f in found:
+    if f["page"] == k and h2 and f.get("by") == "visitor" and f.get("h2") == h2:
+        found.remove(f)                              # the finder's own unsigned find, now signed through GitHub
+        break
     if f["page"] == k:
         if f.get("issue", 0) <= issue:               # the earliest claim wins, however the runs finish
             print(f"Page {k} checks out, but {f['by']} claimed it first. Every unfound page is still open: find another!")

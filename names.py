@@ -3,14 +3,16 @@
 Usage: python names.py BOOK.bin MESSAGES.jsonl     (names.yml: MESSAGES = ntfy.sh's /json?poll=1 output)
        python names.py --answers                    (answers.yml: ISSUE_BODY of an "Answers" issue by the owner)
 
-The join page posts {page, c, sealed} to a public ntfy.sh topic. "sealed" is the typed name, encrypted in the
-visitor's browser with the review key's public half (RSA-OAEP, SHA-256), so nobody can read it on the topic or
+The join page posts each find by itself, {page, c, h1, h2}, to a public ntfy.sh topic: h1 and h2 are hashes of two
+secrets only the finder's browser keeps. A name can follow later as {page, c, sealed, s1}, and a move to GitHub as an
+issue carrying s2. "sealed" is the typed name (with its page and c), encrypted in the visitor's browser with the review key's public half (RSA-OAEP, SHA-256), so nobody can read it on the topic or
 in this repository. Every claim is proven before it counts, and the earliest valid claim for a page wins. A find
 counts at once, unsigned ("visitor"); its sealed name waits in pending.json. Only the owner holds the private
 key: the review page decrypts the names on their phone, and their answers come back as an issue they open,
 "yes PAGE C NAME" or "no PAGE C" per line. A name is shown only after a yes, and only if it passes clean().
 Exit codes: 0 if a file changed, 3 if nothing changed (anything else is an error).
 """
+import hashlib
 import json
 import pathlib
 import re
@@ -79,7 +81,8 @@ def record(book_path, messages_path):
     fj, found = load()
     pj = HERE / "pending.json"
     pending = json.loads(pj.read_text()) if pj.exists() else []
-    taken = {f["page"] for f in found}
+    taken, byp = {f["page"] for f in found}, {f["page"]: f for f in found}
+    hex_ = lambda v, n: isinstance(v, str) and re.fullmatch(f"[0-9a-f]{{{n}}}", v) is not None
     cj = HERE / "cursor.json"                          # the last message examined, so no message costs twice
     cur = json.loads(cj.read_text()) if cj.exists() else {"time": 0, "ids": []}
     msgs = []
@@ -95,7 +98,7 @@ def record(book_path, messages_path):
         msgs.append(e)
     msgs.sort(key=lambda e: (e["time"], str(e.get("id", ""))))      # the earliest claim wins
     msgs = msgs[:MAX_MESSAGES]
-    added = sealed = rejected = proofs = examined = 0
+    added = sealed = rejected = proofs = examined = named = 0
     for e in msgs:
         if proofs >= MAX_PROOFS:
             break                                      # the rest wait for the next run, still in time order
@@ -104,14 +107,24 @@ def record(book_path, messages_path):
         cur = {"time": t, "ids": (cur["ids"] if cur["time"] == t else []) + [i]}
         try:
             claim = json.loads(str(e.get("message", ""))[:1000])
-            k, c, box = claim["page"], claim["c"], claim.get("sealed", "")
+            k, c, box, s1 = claim["page"], claim["c"], claim.get("sealed", ""), claim.get("s1", "")
             if type(k) is not int or type(c) is not int or not isinstance(box, str):
                 raise ValueError
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             rejected += 1
             continue
+        ok_box = re.fullmatch(r"[A-Za-z0-9+/]{342}==", box) is not None and hex_(s1, 32)   # a 2048-bit RSA-OAEP box
         if k in taken:
-            continue                                   # already found, by anyone (or this same message, last run)
+            # A name added after the find was counted. Only the finder knows s1 (the find carried its hash h1), and
+            # h1 is spent by the first valid use, so nobody can copy s1 off the topic and put their own name on it.
+            f = byp.get(k)
+            if ok_box and f and f["by"] == "visitor" and f["c"] == c and f.get("h1") == hashlib.sha256(s1.encode()).hexdigest():
+                del f["h1"]
+                named += 1
+                if len(pending) < MAX_PENDING:
+                    pending.append({"page": k, "c": c, "sealed": box})
+                    sealed += 1
+            continue                                   # otherwise: already found, by anyone
         if not (0 <= k < m["pages"] and 0 < c < 1 << 32 and c & 1):
             rejected += 1
             continue
@@ -119,19 +132,26 @@ def record(book_path, messages_path):
         if not proven(*number(k, page_bytes(book, k), c)):
             rejected += 1
             continue
-        found.append({"page": k, "c": c, "by": "visitor"})
+        entry = {"page": k, "c": c, "by": "visitor"}
+        for h in ("h1", "h2"):                         # hashes of the finder's secrets: h1 adds a name, h2 moves to GitHub
+            if hex_(claim.get(h), 64):
+                entry[h] = claim[h]
+        if ok_box and entry.get("h1") == hashlib.sha256(s1.encode()).hexdigest():
+            del entry["h1"]                            # a name sent with the find itself
+            if len(pending) < MAX_PENDING:
+                pending.append({"page": k, "c": c, "sealed": box})
+                sealed += 1
+        found.append(entry)
         taken.add(k)
+        byp[k] = entry
         added += 1
-        if re.fullmatch(r"[A-Za-z0-9+/]{342}==", box) and len(pending) < MAX_PENDING:     # a 2048-bit RSA-OAEP box
-            pending.append({"page": k, "c": c, "sealed": box})
-            sealed += 1
     print(f"{examined} new messages: {added} finds recorded, {sealed} sealed names waiting, {rejected} rejected.")
     (HERE / "new-names.txt").write_text(" ".join(str(p["page"]) for p in pending[len(pending) - sealed:]))
     if not examined:
         return 3
     cj.write_text(json.dumps(cur) + "\n")
     pj.write_text(json.dumps(sorted(pending, key=lambda p: p["page"]), indent=0) + "\n")
-    if added:
+    if added or named:
         save(fj, found)
     return 0
 
