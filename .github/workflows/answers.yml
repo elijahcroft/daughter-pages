@@ -1,0 +1,47 @@
+# Applies the owner's answers on typed names. The review page opens an issue titled "Answers" with one line per
+# name: "yes PAGE C NAME" or "no PAGE C". Only an issue opened by the repository owner counts.
+name: Apply answers on names
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  answers:
+    if: >-
+      github.event.issue.title == 'Answers' &&
+      github.event.issue.user.login == github.repository_owner &&
+      github.event.issue.author_association == 'OWNER'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Apply (retries if another change landed first)
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          git config user.name "page bot"; git config user.email "actions@users.noreply.github.com"
+          pushed=no
+          for try in 1 2 3 4 5 6 7 8; do
+            git fetch -q origin "$GITHUB_REF_NAME" && git reset -q --hard FETCH_HEAD
+            set +e; python names.py --answers > reply.txt; code=$?; set -e
+            [ "$code" = 3 ] && { pushed=nothing; break; }
+            [ "$code" = 0 ] || { echo "names.py failed with $code"; rm -f reply.txt; exit 1; }
+            git add found.json pending.json && git commit -qm "Apply the owner's answers on names"
+            git push -q origin "HEAD:$GITHUB_REF_NAME" && { pushed=yes; break; }
+            sleep $((RANDOM % 6 + 2))
+          done
+          [ "$pushed" != no ] || { echo "Could not push after 8 tries"; rm -f reply.txt; exit 1; }
+          cat reply.txt
+      - name: Reply and close
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+        run: |
+          [ -s reply.txt ] || echo "Something went wrong applying these answers, so nothing changed. Please send them again from the review page." > reply.txt
+          gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body-file reply.txt
+          gh issue close "$N" --repo "$GITHUB_REPOSITORY" || true

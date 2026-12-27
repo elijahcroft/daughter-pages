@@ -1,0 +1,63 @@
+# Records finds sent from the join page without an account. The page posts each find to a public ntfy.sh topic
+# (free, no key needed). A typed name travels sealed: encrypted in the visitor's browser, readable only with the
+# owner's private review key, which is never in this repository or on the site. Every 10 minutes this reads the
+# topic, proves each find, records it unsigned, keeps its sealed name in pending.json, and tells the owner.
+name: Record finds sent without an account
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      send:
+        description: 'Test only: a message to post to the topic first'
+        required: false
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: names
+  cancel-in-progress: false
+env:
+  TOPIC: daughter-pages-2ff039e3ed
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install gmpy2==2.2.1
+      - name: Post a test message
+        if: ${{ inputs.send != '' && inputs.send != null }}
+        env:
+          SEND: ${{ inputs.send }}
+        run: curl -sf --max-time 30 --data-raw "$SEND" "https://ntfy.sh/$TOPIC" > /dev/null && sleep 2
+      - name: Read the topic
+        run: curl -sf --max-time 60 "https://ntfy.sh/$TOPIC/json?poll=1&since=all" > messages.jsonl; wc -l messages.jsonl
+      - name: Prove and record (retries if another claim landed first)
+        run: |
+          git config user.name "page bot"; git config user.email "actions@users.noreply.github.com"
+          pushed=no
+          for try in 1 2 3 4 5 6 7 8; do
+            git fetch -q origin "$GITHUB_REF_NAME" && git reset -q --hard FETCH_HEAD
+            set +e; python names.py book.bin messages.jsonl; code=$?; set -e
+            [ "$code" = 3 ] && { pushed=nothing; rm -f new-names.txt; break; }
+            [ "$code" = 0 ] || { echo "names.py failed with $code"; exit 1; }
+            git add found.json pending.json cursor.json && git commit -qm "Record finds sent from the join page"
+            git push -q origin "HEAD:$GITHUB_REF_NAME" && { pushed=yes; break; }
+            sleep $((RANDOM % 10 + 2))
+          done
+          [ "$pushed" != no ] || { echo "Could not push after 8 tries"; rm -f new-names.txt; exit 1; }
+      - name: Tell the owner that names are waiting (no names are written here)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s new-names.txt ] || exit 0
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search 'in:title "Names waiting" author:app/github-actions' --json number --jq '.[0].number')
+          if [ -z "$n" ]; then
+            n=$(gh issue create --repo "$GITHUB_REPOSITORY" --title "Names waiting" --body "When visitors sign a page with a typed name, it waits here until you answer on the review page. The names are sealed, so only your review page can read them." | grep -o '[0-9]*$')
+            gh issue lock "$n" --repo "$GITHUB_REPOSITORY" || true       # nobody else can post a fake review link here
+          fi
+          printf 'New names are waiting, for pages %s.\n\nReview them: https://elijahcroft.com/prime/join/review.html\n' "$(cat new-names.txt)" > note.md
+          gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file note.md

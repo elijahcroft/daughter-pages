@@ -17,11 +17,14 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install gmpy2==2.2.1
+      - name: Read finds sent from the join page (one sent before this issue wins)
+        run: curl -s --max-time 60 "https://ntfy.sh/daughter-pages-2ff039e3ed/json?poll=1&since=all" > messages.jsonl || true
       - name: Prove and record (retries if another claim landed first)
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_USER: ${{ github.event.issue.user.login }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_CREATED: ${{ github.event.issue.created_at }}
         run: |
           git config user.name "page bot"; git config user.email "actions@users.noreply.github.com"
           for try in 1 2 3 4 5 6 7 8; do
