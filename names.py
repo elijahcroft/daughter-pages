@@ -130,9 +130,9 @@ def record(book_path, messages_path):
     if not examined:
         return 3
     cj.write_text(json.dumps(cur) + "\n")
+    pj.write_text(json.dumps(sorted(pending, key=lambda p: p["page"]), indent=0) + "\n")
     if added:
         save(fj, found)
-        pj.write_text(json.dumps(sorted(pending, key=lambda p: p["page"]), indent=0) + "\n")
     return 0
 
 
