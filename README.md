@@ -10,8 +10,9 @@ of 1,024 bytes, and page *k* becomes the number
     N = (D · 2^32 + c) · 2^M + 1
 
 where `D` is the byte 01, *k* as two bytes, then the page; `M = bits(D · 2^32) // 2 + 8`; and `c` is an odd
-counter. Because `2^M` is larger than the cube root of `N`, one modular power proves it prime
-(Brillhart–Lehmer–Selfridge, Theorem 5 with m = 1).
+counter. Because `2^M` is larger than the cube root of `N`, one modular power and one quick check prove it prime
+(Brillhart–Lehmer–Selfridge, Theorem 5 with m = 1): a base `a` with `a^((N-1)/2) ≡ -1 (mod N)`, and `r² − 8s` not a
+perfect square, where `(N-1)/2^M = s·2^(M+1) + r`.
 
 ## Claiming a page
 
