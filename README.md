@@ -15,7 +15,7 @@ counter. Because `2^M` is larger than the cube root of `N`, one modular power pr
 
 ## Claiming a page
 
-Find one at the join page. Its "Claim with GitHub" button opens an issue titled `Page K` with a body of
+Find one at the join page. Its "Claim it on GitHub" button opens an issue titled `Page K` with a body of
 
     page: K
     c: C
@@ -35,4 +35,5 @@ replies and closes the issue. The earliest valid claim for a page wins. Nothing 
 ## Rights
 
 The weights are OpenAI's. No license for them was found; they are reproduced here as published on OpenAI's
-sampler page. The code in this repository is MIT.
+sampler page. The scripts and the workflow in this repository are MIT licensed (see LICENSE). The license does not cover
+her weights, `book.bin` or the page data in `found.json`.
