@@ -136,8 +136,9 @@ def record(book_path, messages_path):
         for h in ("h1", "h2"):                         # hashes of the finder's secrets: h1 adds a name, h2 moves to GitHub
             if hex_(claim.get(h), 64):
                 entry[h] = claim[h]
-        if ok_box and entry.get("h1") == hashlib.sha256(s1.encode()).hexdigest():
-            del entry["h1"]                            # a name sent with the find itself
+        box_only = re.fullmatch(r"[A-Za-z0-9+/]{342}==", box) is not None and "h1" not in entry   # the older page's format
+        if box_only or (ok_box and entry.get("h1") == hashlib.sha256(s1.encode()).hexdigest()):
+            entry.pop("h1", None)                      # a name sent with the find itself
             if len(pending) < MAX_PENDING:
                 pending.append({"page": k, "c": c, "sealed": box})
                 sealed += 1
