@@ -1,7 +1,8 @@
-# Records finds sent from the join page without an account. The page posts each find to a public ntfy.sh topic
-# (free, no key needed). A typed name travels sealed: encrypted in the visitor's browser, readable only with the
-# owner's private review key, which is never in this repository or on the site. Every 10 minutes this reads the
-# topic, proves each find, records it unsigned, keeps its sealed name in pending.json, and tells the owner.
+# Records finds sent from the join page without an account. The page posts each find to the owner's inbox, a
+# Google Sheet with the small web app in inbox/Code.gs (free, no key needed; ntfy.sh turns browsers away). A typed
+# name travels sealed: encrypted in the visitor's browser, readable only with the owner's private review key, which
+# is never in this repository or on the site. Every 10 minutes this reads new rows, proves each find, records it
+# unsigned, keeps its sealed name in pending.json, and tells the owner.
 name: Record finds sent without an account
 on:
   schedule:
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       send:
-        description: 'Test only: a message to post to the topic first'
+        description: 'Test only: a message to post to the inbox first'
         required: false
 permissions:
   contents: write
@@ -18,7 +19,7 @@ concurrency:
   group: names
   cancel-in-progress: false
 env:
-  TOPIC: daughter-pages-2ff039e3ed
+  INBOX: ''          # the inbox web app's URL (https://script.google.com/macros/s/.../exec); empty until it's set up
 jobs:
   record:
     runs-on: ubuntu-latest
@@ -32,9 +33,20 @@ jobs:
         if: ${{ inputs.send != '' && inputs.send != null }}
         env:
           SEND: ${{ inputs.send }}
-        run: curl -sf --max-time 30 --data-raw "$SEND" "https://ntfy.sh/$TOPIC" > /dev/null && sleep 2
-      - name: Read the topic
-        run: curl -sf --max-time 60 "https://ntfy.sh/$TOPIC/json?poll=1&since=all" > messages.jsonl; wc -l messages.jsonl
+        run: curl -sfL --max-time 30 --data-raw "$SEND" "$INBOX"; echo; sleep 2
+      - name: Read the inbox
+        run: |
+          : > messages.jsonl
+          [ -n "$INBOX" ] || { echo "No inbox set up yet"; exit 0; }
+          since=$(python3 -c "import json; print(int(json.load(open('cursor.json')).get('seq', 0)))" 2>/dev/null || echo 0)
+          for part in 1 2 3 4; do                              # 5,000 rows a read, newest last
+            curl -sfL --max-time 60 "$INBOX?since=$since" > part.jsonl
+            [ -s part.jsonl ] || break
+            cat part.jsonl >> messages.jsonl; echo >> messages.jsonl
+            [ "$(grep -c . part.jsonl)" -ge 5000 ] || break
+            since=$(tail -n 1 part.jsonl | python3 -c "import json, sys; print(int(json.load(sys.stdin)['seq']))")
+          done
+          grep -c . messages.jsonl || true
       - name: Prove and record (retries if another claim landed first)
         run: |
           git config user.name "page bot"; git config user.email "actions@users.noreply.github.com"

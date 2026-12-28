@@ -104,7 +104,8 @@ def record(book_path, messages_path):
             break                                      # the rest wait for the next run, still in time order
         examined += 1
         t, i = e["time"], str(e.get("id", ""))
-        cur = {"time": t, "ids": (cur["ids"] if cur["time"] == t else []) + [i]}
+        seq = max(cur.get("seq", 0), e["seq"] if type(e.get("seq")) is int else 0)      # the inbox's running number
+        cur = {"time": t, "ids": (cur["ids"] if cur["time"] == t else []) + [i], "seq": seq}
         try:
             claim = json.loads(str(e.get("message", ""))[:1000])
             k, c, box, s1 = claim["page"], claim["c"], claim.get("sealed", ""), claim.get("s1", "")

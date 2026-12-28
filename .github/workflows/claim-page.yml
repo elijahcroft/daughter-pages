@@ -18,7 +18,11 @@ jobs:
         with: { python-version: '3.12' }
       - run: pip install gmpy2==2.2.1
       - name: Read finds sent from the join page (one sent before this issue wins)
-        run: curl -s --max-time 60 "https://ntfy.sh/daughter-pages-2ff039e3ed/json?poll=1&since=all" > messages.jsonl || true
+        run: |
+          : > messages.jsonl
+          INBOX=$(grep -m1 -oE "^  INBOX: '[^']*'" .github/workflows/names.yml | cut -d"'" -f2)
+          since=$(python3 -c "import json; print(int(json.load(open('cursor.json')).get('seq', 0)))" 2>/dev/null || echo 0)
+          [ -z "$INBOX" ] || curl -sfL --max-time 60 "$INBOX?since=$since" > messages.jsonl || true
       - name: Prove and record (retries if another claim landed first)
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
