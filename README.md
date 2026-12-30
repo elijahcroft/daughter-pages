@@ -16,12 +16,12 @@ perfect square, where `(N-1)/2^M = s·2^(M+1) + r`.
 
 ## Claiming a page
 
-Find one at the join page. Its "Claim it on GitHub" button opens an issue titled `Page K` with a body of
+Find one at the join page. Its GitHub button opens an issue titled `Page K` with a body of
 
     page: K
     c: C
 
-A workflow rebuilds that number from `book.bin`, proves it, adds it to `found.json` with your GitHub name,
+A workflow rebuilds that number from `book.bin`, proves it, adds it to `found.json` in a commit with you as its author,
 replies and closes the issue. The earliest valid claim for a page wins. Nothing else in the issue is read.
 
 ## Checking and rebuilding
