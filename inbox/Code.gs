@@ -3,16 +3,16 @@
  *
  * The daughter-pages inbox. It lives in a Google Sheet of the site owner's, so finds can go on the wall without
  * anyone needing an account. The join page posts each find here: the page, its number c, two hashes, and, if the
- * finder gave a name, that name sealed with the owner's review key. Every 10 minutes the
- * "Record finds" workflow on GitHub reads new rows back, proves each find again, and records it.
+ * finder gave a name, that name sealed with the owner's review key. Then it starts the
+ * "Record finds" workflow on GitHub, which reads new rows back, proves each find again, and records it.
  *
  * Nothing here is secret: a row holds what the public repository would. Setup: open a new Google Sheet,
  * Extensions > Apps Script, paste this file over what's there, then Deploy > New deployment > Web app,
  * "Who has access: Anyone", Deploy, and allow access. The web app URL goes in the join page's config.js and in
  * the workflow. To switch it off: Deploy > Manage deployments > Archive.
  *
- * GitHub runs its own timers hours late, so every 5 minutes this looks for finds GitHub hasn't read, and starts the
- * workflow if there are any. For that: in Project Settings > Script properties add GITHUB_TOKEN, a fine-grained token for
+ * Each find starts the workflow as it arrives. In case that fails, every 5 minutes this looks for finds GitHub hasn't
+ * read, and starts it again if there are any (GitHub runs its own timers hours late). For that: in Project Settings > Script properties add GITHUB_TOKEN, a fine-grained token for
  * the daughter-pages repository only, with Actions: Read and write. Then run setUp once. The token is never sent
  * anywhere but api.github.com. To switch it off: delete the trigger under Triggers, and the token on GitHub.
  */
@@ -52,17 +52,29 @@ function sheet_() {
   return SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
 }
 
-// The join page sends here. Each row: a running number, the time, the find as JSON.
+// The join page sends here. The find is kept first; then GitHub is told, so it reaches the wall in about a minute.
 function doPost(e) {
+  const kept = keep_(e);
+  if (kept.ok) {
+    try {
+      const cache = CacheService.getScriptCache();
+      if (!cache.get('telling')) { cache.put('telling', '1', 5); tellGitHub(); }      // finds seconds apart share a run; the timer picks up any left over
+    } catch (err) { console.error(err); }              // the find is safe in the Sheet, and the timer tries again
+  }
+  return reply_(kept);
+}
+
+// Each row: a running number, the time, the find as JSON.
+function keep_(e) {
   const m = valid_(String((e && e.postData && e.postData.contents) || ''));
-  if (!m) return reply_({ ok: false, why: 'not a find' });
+  if (!m) return { ok: false, why: 'not a find' };
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return reply_({ ok: false, why: 'busy' });
+  if (!lock.tryLock(10000)) return { ok: false, why: 'busy' };
   try {
     const cache = CacheService.getScriptCache(), now = Date.now();
     const mk = 'm' + Math.floor(now / 60000), pk = 'p' + m.page + '-' + Math.floor(now / 3600000);
     const minute = Number(cache.get(mk) || 0), page = Number(cache.get(pk) || 0);
-    if (minute >= PER_MINUTE || page >= PER_PAGE_HOUR) return reply_({ ok: false, why: 'busy' });
+    if (minute >= PER_MINUTE || page >= PER_PAGE_HOUR) return { ok: false, why: 'busy' };
     const sh = sheet_();
     let last = sh.getLastRow();
     if (last > PRUNE_AT) {                             // drop the oldest rows, at most 5,000 at a time
@@ -71,13 +83,13 @@ function doPost(e) {
       while (old < times.length && now - Number(times[old][0]) > DAY) old++;
       if (old) { sh.deleteRows(1, old); last -= old; }
     }
-    if (last >= MAX_ROWS) return reply_({ ok: false, why: 'full' });
+    if (last >= MAX_ROWS) return { ok: false, why: 'full' };
     const props = PropertiesService.getScriptProperties(), seq = Number(props.getProperty('seq') || 0) + 1;
     sh.getRange(last + 1, 1, 1, 3).setNumberFormats([['0', '0', '@']]).setValues([[seq, now, JSON.stringify(m)]]);
     props.setProperty('seq', String(seq));
     cache.put(mk, String(minute + 1), 120);
     cache.put(pk, String(page + 1), 3700);
-    return reply_({ ok: true });
+    return { ok: true };
   } finally {
     lock.releaseLock();
   }

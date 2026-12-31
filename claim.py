@@ -10,6 +10,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 
 from pages import HERE, manifest, number, page_bytes, proven, sha
 
@@ -73,7 +74,7 @@ for f in found:
             (HERE / "replaced.txt").write_text(f"{f['issue']}\nPage {k} went to an earlier claim, issue #{issue}, which was "
                                                "checked at the same moment. Sorry! Every unfound page is still open: find another!\n")
         break
-found.append({"page": k, "c": c, "by": by, "via": via, "issue": issue})
+found.append({"page": k, "c": c, "by": by, "via": via, "issue": issue, "t": int(time.time())})      # t: so the site can show the newest first
 found.sort(key=lambda f: f["page"])
 fj.write_text(json.dumps(found, indent=0) + "\n")
 print(f"Proven and recorded: page {k} is yours, {by}. {len(found):,} of {m['pages']:,} pages found.")

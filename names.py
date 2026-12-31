@@ -133,7 +133,7 @@ def record(book_path, messages_path):
         if not proven(*number(k, page_bytes(book, k), c)):
             rejected += 1
             continue
-        entry = {"page": k, "c": c, "by": "visitor"}
+        entry = {"page": k, "c": c, "by": "visitor", "t": t}       # t: when it was sent, so the site can show the newest first
         for h in ("h1", "h2"):                         # hashes of the finder's secrets: h1 adds a name, h2 moves to GitHub
             if hex_(claim.get(h), 64):
                 entry[h] = claim[h]
