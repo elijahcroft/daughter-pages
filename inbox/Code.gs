@@ -10,6 +10,11 @@
  * Extensions > Apps Script, paste this file over what's there, then Deploy > New deployment > Web app,
  * "Who has access: Anyone", Deploy, and allow access. The web app URL goes in the join page's config.js and in
  * the workflow. To switch it off: Deploy > Manage deployments > Archive.
+ *
+ * GitHub runs its own timers hours late, so every 5 minutes this looks for finds GitHub hasn't read, and starts the
+ * workflow if there are any. For that: in Project Settings > Script properties add GITHUB_TOKEN, a fine-grained token for
+ * the daughter-pages repository only, with Actions: Read and write. Then run setUp once. The token is never sent
+ * anywhere but api.github.com. To switch it off: delete the trigger under Triggers, and the token on GitHub.
  */
 const PAGES = 2499;               // pages in the book
 const MAX_BODY = 1200;            // a find with a sealed name is about 560 characters
@@ -94,4 +99,40 @@ function doGet(e) {
     }
   }
   return ContentService.createTextOutput(lines.join('\n')).setMimeType(ContentService.MimeType.TEXT);
+}
+
+const REPO = 'elijahcroft/daughter-pages';
+const AGAIN = 15 * 60000;         // finds still unread this long after GitHub was told: tell it again
+
+// Every 5 minutes. Does nothing unless a find is waiting that GitHub hasn't read yet.
+function tellGitHub() {
+  const props = PropertiesService.getScriptProperties(), now = Date.now();
+  const seq = Number(props.getProperty('seq') || 0), told = Number(props.getProperty('told') || 0);
+  if (seq <= told) {                                   // told already: only make sure it was read
+    if (seq <= Number(props.getProperty('read') || 0) || now - Number(props.getProperty('toldAt') || 0) < AGAIN) return 'nothing new';
+    const got = UrlFetchApp.fetch('https://raw.githubusercontent.com/' + REPO + '/main/cursor.json', { muteHttpExceptions: true });
+    const read = got.getResponseCode() === 200 ? Number(JSON.parse(got.getContentText()).seq || 0) : 0;
+    props.setProperty('read', String(read));
+    if (seq <= read) return 'all read';
+  }
+  const token = props.getProperty('GITHUB_TOKEN');
+  if (!token) throw new Error('Add GITHUB_TOKEN under Project Settings > Script properties.');
+  const r = UrlFetchApp.fetch('https://api.github.com/repos/' + REPO + '/actions/workflows/names.yml/dispatches', {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify({ ref: 'main' }), muteHttpExceptions: true, followRedirects: false,
+    headers: { Authorization: 'Bearer ' + token.trim(), Accept: 'application/vnd.github+json' },
+  });
+  const code = r.getResponseCode();
+  if (code !== 204 && code !== 200) throw new Error('GitHub answered ' + code + '. The token may be wrong or expired.');
+  props.setProperties({ told: String(seq), toldAt: String(now) });
+  return 'told GitHub';
+}
+
+// Run once, by hand: starts the 5-minute timer, and checks that the token works by telling GitHub right away.
+function setUp() {
+  if (!PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN')) throw new Error('Add GITHUB_TOKEN under Project Settings > Script properties first.');
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'tellGitHub') ScriptApp.deleteTrigger(t); });
+  PropertiesService.getScriptProperties().setProperty('told', '0');
+  console.log(tellGitHub());
+  ScriptApp.newTrigger('tellGitHub').timeBased().everyMinutes(5).create();
+  console.log('The 5-minute timer is on.');
 }
