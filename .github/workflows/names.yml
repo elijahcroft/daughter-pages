@@ -19,7 +19,7 @@ concurrency:
   group: names
   cancel-in-progress: false
 env:
-  INBOX: ''          # the inbox web app's URL (https://script.google.com/macros/s/.../exec); empty until it's set up
+  INBOX: 'https://script.google.com/macros/s/AKfycbyB0JdlWV9IHTXoODrv5-emq5pBLtrZjUyYdWwRUyOPFeRtBv5gKJC-WR-U6ckKWPbm/exec'          # the inbox web app's URL
 jobs:
   record:
     runs-on: ubuntu-latest
