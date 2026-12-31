@@ -1,14 +1,20 @@
 # Records finds sent from the join page without an account. The page posts each find to the owner's inbox, a
 # Google Sheet with the small web app in inbox/Code.gs (free, no key needed; ntfy.sh turns browsers away). A typed
 # name travels sealed: encrypted in the visitor's browser, readable only with the owner's private review key, which
-# is never in this repository or on the site. Every 10 minutes this reads new rows, proves each find, records it
-# unsigned, keeps its sealed name in pending.json, and tells the owner.
+# is never in this repository's files or on the site; it is kept as this repository's secret REVIEW_KEY. Every 10
+# minutes this reads new rows, proves each find, records it unsigned, and keeps its sealed name in pending.json. Then
+# vet.py opens each name and asks DeepSeek (secret DEEPSEEK_API_KEY) whether it is fit to show. Names it can't ask about
+# wait for the owner.
 name: Record finds sent without an account
 on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
+      try_names:
+        description: 'Test only: ask DeepSeek about a fixed list of names and say how many it got right'
+        type: boolean
+        default: false
       send:
         description: 'Test only: a message to post to the inbox first'
         required: false
@@ -61,7 +67,32 @@ jobs:
             sleep $((RANDOM % 10 + 2))
           done
           [ "$pushed" != no ] || { echo "Could not push after 8 tries"; rm -f new-names.txt; exit 1; }
+      - name: Ask whether each waiting name is fit to show (no names are written here)
+        continue-on-error: true
+        env:
+          REVIEW_KEY: ${{ secrets.REVIEW_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          TRY: ${{ inputs.try_names }}
+        run: |
+          [ "$TRY" != true ] || python vet.py --try
+          [ "$(tr -d '[:space:]' < pending.json)" != '[]' ] || exit 0
+          pip install -q cryptography==46.0.3
+          python vet.py --ask
+      - name: Put the approved names on the wall (retries if another change landed first)
+        run: |
+          [ -s verdicts.json ] || exit 0
+          for try in 1 2 3 4 5 6 7 8; do
+            git fetch -q origin "$GITHUB_REF_NAME" && git reset -q --hard FETCH_HEAD
+            set +e; python vet.py --apply; code=$?; set -e
+            [ "$code" = 3 ] && exit 0
+            [ "$code" = 0 ] || { echo "vet.py failed with $code"; exit 1; }
+            git add found.json pending.json && git commit -qm "Names checked"
+            git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            sleep $((RANDOM % 6 + 2))
+          done
+          echo "Could not push after 8 tries"; exit 1
       - name: Tell the owner that names are waiting (no names are written here)
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

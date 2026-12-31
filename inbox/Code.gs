@@ -3,7 +3,7 @@
  *
  * The daughter-pages inbox. It lives in a Google Sheet of the site owner's, so finds can go on the wall without
  * anyone needing an account. The join page posts each find here: the page, its number c, two hashes, and, if the
- * finder gave a name, that name sealed so only the owner's review page can read it. Every 10 minutes the
+ * finder gave a name, that name sealed with the owner's review key. Every 10 minutes the
  * "Record finds" workflow on GitHub reads new rows back, proves each find again, and records it.
  *
  * Nothing here is secret: a row holds what the public repository would. Setup: open a new Google Sheet,
